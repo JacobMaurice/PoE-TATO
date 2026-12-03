@@ -7,6 +7,10 @@ import ItemSearch, { type StashItem } from "./ItemSearch";
 import styles from "./dashboard.module.css";
 import { LEAGUE } from "@/lib/league";
 
+// A crawl of the stash river can take longer than the default function
+// timeout; 60s is the most the Vercel Hobby plan allows.
+export const maxDuration = 60;
+
 function timeAgo(ms: number): string {
   const mins = Math.max(0, Math.round((Date.now() - ms) / 60_000));
   if (mins < 1) return "just now";
