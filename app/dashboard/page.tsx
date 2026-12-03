@@ -2,6 +2,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getProfile, getPublicStashTabs } from "@/lib/poe-api";
+import type { CrawlStatus } from "@/lib/stash-cache";
 import StashButton from "./StashButton";
 import ItemSearch, { type StashItem } from "./ItemSearch";
 import styles from "./dashboard.module.css";
@@ -16,6 +17,25 @@ function timeAgo(ms: number): string {
   if (mins < 1) return "just now";
   if (mins < 60) return `${mins} min ago`;
   return `${Math.round(mins / 60)} hr ago`;
+}
+
+/** One line on what the last crawl did, for the empty-snapshot state. */
+function describeCrawl(status: CrawlStatus | null | undefined): string | undefined {
+  if (!status) return undefined;
+  const when = `Last crawl ${timeAgo(status.at)}`;
+  if (status.start === "none") {
+    return `${when}: couldn't get a current change ID${status.seedError ? ` (${status.seedError})` : ""}, so nothing was fetched.`;
+  }
+  const from = status.start === "seeded" ? "the newest change ID" : "the stored change ID";
+  const parts = [
+    `${when} started from ${from}`,
+    `read ${status.pages} page${status.pages === 1 ? "" : "s"} with ${status.tabsSeen} stash tabs`,
+    `${status.leagueTabs} listed in ${status.league}`,
+  ];
+  if (status.caughtUp) parts.push("caught up with the newest listings");
+  let line = parts.join(", ") + ".";
+  if (status.error) line += ` Error: ${status.error}`;
+  return line;
 }
 
 export default async function Dashboard() {
@@ -63,7 +83,12 @@ export default async function Dashboard() {
           </div>
         </section>
 
-        <ItemSearch items={leagueItems} league={LEAGUE} sidebarExtra={<StashButton league={LEAGUE} />} />
+        <ItemSearch
+          items={leagueItems}
+          league={LEAGUE}
+          sidebarExtra={<StashButton league={LEAGUE} />}
+          emptyNote={describeCrawl(stashData.status)}
+        />
 
         <footer className={styles.footer}>
           This product isn&apos;t affiliated with or endorsed by Grinding Gear Games in any way.
