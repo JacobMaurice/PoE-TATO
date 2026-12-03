@@ -9,11 +9,15 @@ const STASH_PREFIX    = "poe:stash:tab:";   // poe:stash:tab:<id> → JSON Stash
 const CHANGE_ID_KEY   = "poe:stash:next_change_id";
 const CRAWLED_AT_KEY  = "poe:stash:crawled_at";
 const LOCK_KEY        = "poe:stash:lock";
+const CHANGE_ID_AT_KEY = "poe:stash:next_change_id_at"; // when CHANGE_ID_KEY was last advanced
 
 // ─── Tuning ──────────────────────────────────────────────────────────────────
 const PAGES_PER_CRAWL = 5;
 const CACHE_TTL       = 3_600; // 1 hour — tabs and crawl timestamp expire together
 const LOCK_TTL        = CACHE_TTL;
+// A stored change ID older than this is further behind the head of the river
+// than PAGES_PER_CRAWL pages can catch up on, so re-seed it instead.
+const CHANGE_ID_MAX_AGE_MS = 60 * 60 * 1000;
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 export type StashTab = {
@@ -45,7 +49,8 @@ export type StashCache = {
  */
 export async function getCachedPublicStashTabs(
   fetcher: (nextChangeId?: string) => Promise<StashData>,
-  league = "Mirage"
+  league = "Mirage",
+  seedChangeId?: () => Promise<string>
 ): Promise<StashCache> {
   // ── 1. Return store if still fresh ─────────────────────────────────────
   const crawledAt = await redis.get<number>(CRAWLED_AT_KEY);
@@ -62,7 +67,9 @@ export async function getCachedPublicStashTabs(
   }
 
   // ── 3. Cold crawl ───────────────────────────────────────────────────────
-  let changeId = (await redis.get<string>(CHANGE_ID_KEY)) ?? undefined;
+  // Never start the river without an id: that begins at the very start of
+  // the stream (years-old data from dead leagues), not at the newest listings.
+  let changeId = await getStartingChangeId(seedChangeId);
 
   for (let i = 0; i < PAGES_PER_CRAWL; i++) {
     let data: StashData;
@@ -99,7 +106,15 @@ export async function getCachedPublicStashTabs(
     console.log(`[stash-cache] Page ${i + 1}/${PAGES_PER_CRAWL} done, changeId: ${changeId}`);
   }
 
-  if (changeId) await redis.set(CHANGE_ID_KEY, changeId);
+  if (changeId) {
+    await Promise.all([
+      redis.set(CHANGE_ID_KEY, changeId),
+      redis.set(CHANGE_ID_AT_KEY, Date.now()),
+    ]);
+  }
+
+  // Release the lock so a later crawl isn't blocked for a full LOCK_TTL.
+  await redis.del(LOCK_KEY);
 
   // Mark the store as fresh — this key expiring is what triggers the next crawl
   const now = Date.now();
@@ -110,6 +125,37 @@ export async function getCachedPublicStashTabs(
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+/**
+ * Picks where the crawl starts. Uses the stored change ID while it is recent;
+ * if it is missing or stale, asks seedChangeId for the current head of the
+ * river. Falls back to the stored ID (or undefined) if seeding fails.
+ */
+async function getStartingChangeId(
+  seedChangeId?: () => Promise<string>
+): Promise<string | undefined> {
+  const [stored, storedAt] = await Promise.all([
+    redis.get<string>(CHANGE_ID_KEY),
+    redis.get<number>(CHANGE_ID_AT_KEY),
+  ]);
+
+  const fresh = !!stored && !!storedAt && Date.now() - storedAt < CHANGE_ID_MAX_AGE_MS;
+  if (fresh || !seedChangeId) return stored ?? undefined;
+
+  try {
+    const seeded = await seedChangeId();
+    console.log(`[stash-cache] Seeded change ID from head of river: ${seeded}`);
+    await Promise.all([
+      redis.set(CHANGE_ID_KEY, seeded),
+      redis.set(CHANGE_ID_AT_KEY, Date.now()),
+    ]);
+    return seeded;
+  } catch (err) {
+    console.error("[stash-cache] Failed to seed change ID:", err);
+    console.warn(`[stash-cache] Falling back to stored change ID: ${stored ?? "none"}`);
+    return stored ?? undefined;
+  }
+}
 
 /** Read every tab from Redis in a single pipelined round-trip. */
 async function readAllTabs(): Promise<StashTab[]> {
@@ -134,7 +180,7 @@ async function readAllTabs(): Promise<StashTab[]> {
 }
 
 /**
- * Spin-waits up to 30s for an in-flight crawl to complete, then reads the
+ * Spin-waits up to 10s for an in-flight crawl to complete, then reads the
  * store. Falls back to a single live fetch if the timeout is exceeded.
  */
 async function waitForStore(
@@ -156,7 +202,11 @@ async function waitForStore(
   }
 
   console.warn("[stash-cache] Timed out waiting for crawl, falling back to single fetch");
-  const changeId = (await redis.get<string>(CHANGE_ID_KEY)) ?? undefined;
+  const changeId = await redis.get<string>(CHANGE_ID_KEY);
+  if (!changeId) {
+    // No id means the start of the stream, which holds nothing useful.
+    return { next_change_id: "", stashes: [], fetchedAt: Date.now() };
+  }
   const data = await fetcher(changeId);
   return {
     next_change_id: data.next_change_id,
