@@ -583,13 +583,15 @@ function FilterGroup({ title, children, defaultOpen = false }: { title: string; 
 // ── Main Component ────────────────────────────────────────────────────────────
 
 export default function ItemSearch({
-  items, league, sidebarExtra, emptyNote,
+  items, league, sidebarExtra, emptyNote, totalCount,
 }: {
   items: StashItem[];
   league: string;
   sidebarExtra?: React.ReactNode;
   /** Shown under the empty-snapshot message: what the last crawl did. */
   emptyNote?: string;
+  /** Listings in the snapshot, when more than were sent to the browser. */
+  totalCount?: number;
 }) {
   const [filters, setFilters] = useState<Filters>(defaultFilters());
   const [sort, setSort] = useState<SortOption>("price:asc");
@@ -608,7 +610,7 @@ export default function ItemSearch({
   const filtered = useMemo(() => {
     return applyFilters(items, filters).sort((a, b) => {
       let cmp = 0;
-      if (sortKey === "name") cmp = (a.name || a.typeLine).toLowerCase().localeCompare((b.name || b.typeLine).toLowerCase());
+      if (sortKey === "name") cmp = (a.name || a.typeLine || "").toLowerCase().localeCompare((b.name || b.typeLine || "").toLowerCase());
       else if (sortKey === "price") {
         // Unpriced items always sink to the bottom.
         const pa = chaosValue(parsePrice(a.note)), pb = chaosValue(parsePrice(b.note));
@@ -748,7 +750,10 @@ export default function ItemSearch({
       {/* ── Results ── */}
       <section className={styles.results} aria-label="Listings">
         <div className={styles.toolbar}>
-          <span><strong style={{ color: "var(--gold)" }}>{filtered.length}</strong> of {items.length} listings</span>
+          <span>
+            <strong style={{ color: "var(--gold)" }}>{filtered.length}</strong> of {items.length.toLocaleString()} listings
+            {totalCount && totalCount > items.length ? ` (searching ${items.length.toLocaleString()} of ${totalCount.toLocaleString()}, priced first)` : ""}
+          </span>
           <label className={styles.sortField}>
             Sort
             <select className={styles.select} value={sort} onChange={(e) => { setSort(e.target.value as SortOption); setPage(0); }}>
