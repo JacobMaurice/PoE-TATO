@@ -21,8 +21,11 @@ export type StashItem = {
   split?: boolean;
   synthesised?: boolean;
   fractured?: boolean;
-  implicitMods?: string[];
-  explicitMods?: string[];
+  implicitMods?: ModLine[];
+  explicitMods?: ModLine[];
+  /** Number of prefixes and suffixes, from the river's `extended` field. */
+  prefixes?: number;
+  suffixes?: number;
   requirements?: { name: string; value: number }[];
   properties?: { name: string; values: [string, number][] }[];
   sockets?: { group: number; attr: string; sColour: string }[];
@@ -35,6 +38,14 @@ export type StashItem = {
   y?: number;
   w?: number;
   h?: number;
+};
+
+/** One modifier line. `tier` is e.g. "P7" or "P7 + P12" when known. */
+export type ModLine = {
+  text: string;
+  tier?: string;
+  crafted?: boolean;
+  fractured?: boolean;
 };
 
 type ParsedPrice = { amount: number; currency: string } | null;
@@ -431,6 +442,24 @@ function SocketOverlay({ sockets, itemW, floating }: {
   );
 }
 
+// ── Mod row ──────────────────────────────────────────────────────────────────
+
+/** A modifier with a label column on the left: its tier, or Crafted/Fractured. */
+function ModRow({ mod, implicit = false }: { mod: ModLine; implicit?: boolean }) {
+  const label = mod.tier ?? (mod.crafted ? "Crafted" : mod.fractured ? "Fractured" : "");
+  const labelClass = mod.tier
+    ? (mod.tier.startsWith("S") ? styles.tierSuffix : styles.tierPrefix)
+    : mod.crafted ? styles.tierCrafted : styles.tierFractured;
+  return (
+    <div className={styles.modRow}>
+      <span className={cx(styles.tier, label && labelClass)}>{label}</span>
+      <span className={cx(implicit ? styles.implicit : styles.mod, mod.crafted && styles.crafted, mod.fractured && styles.fractured)}>
+        {mod.text}
+      </span>
+    </div>
+  );
+}
+
 // ── Item Card ─────────────────────────────────────────────────────────────────
 
 function ItemCard({ item, league }: { item: StashItem; league: string }) {
@@ -451,6 +480,9 @@ function ItemCard({ item, league }: { item: StashItem; league: string }) {
 
   const tags: { text: string; color?: string }[] = [];
   if (item.ilvl) tags.push({ text: `ilvl ${item.ilvl}` });
+  if (item.prefixes !== undefined || item.suffixes !== undefined) {
+    tags.push({ text: `${item.prefixes ?? 0} prefix${item.prefixes === 1 ? "" : "es"} · ${item.suffixes ?? 0} suffix${item.suffixes === 1 ? "" : "es"}` });
+  }
   tags.push({ text: label });
   if (item.quality) tags.push({ text: `${item.quality}% quality` });
   if (item.gemLevel) tags.push({ text: `Level ${item.gemLevel}` });
@@ -515,9 +547,9 @@ function ItemCard({ item, league }: { item: StashItem; league: string }) {
 
         {(item.implicitMods?.length || item.explicitMods?.length) ? (
           <div className={styles.mods}>
-            {item.implicitMods?.map((mod, i) => <div key={`imp-${i}`} className={styles.implicit}>{mod}</div>)}
+            {item.implicitMods?.map((mod, i) => <ModRow key={`imp-${i}`} mod={mod} implicit />)}
             {item.implicitMods?.length && item.explicitMods?.length ? <div className={styles.divider} /> : null}
-            {item.explicitMods?.map((mod, i) => <div key={`exp-${i}`} className={styles.mod}>{mod}</div>)}
+            {item.explicitMods?.map((mod, i) => <ModRow key={`exp-${i}`} mod={mod} />)}
           </div>
         ) : null}
 

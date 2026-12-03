@@ -495,6 +495,27 @@
   color: #c2cdf2;
 }
 
+.modRow {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.tier {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tierPrefix { color: #e0716b; }
+.tierSuffix { color: #6fa8e8; }
+.tierCrafted { color: #b4b4ff; font-weight: 500; }
+.tierFractured { color: #a29162; font-weight: 500; }
+
+.crafted { color: #b4b4ff; }
+.fractured { color: #a29162; }
+
 .divider {
   border-top: 1px solid #241d12;
   margin: 2px 0;
