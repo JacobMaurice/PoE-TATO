@@ -583,11 +583,13 @@ function FilterGroup({ title, children, defaultOpen = false }: { title: string; 
 // ── Main Component ────────────────────────────────────────────────────────────
 
 export default function ItemSearch({
-  items, league, sidebarExtra,
+  items, league, sidebarExtra, emptyNote,
 }: {
   items: StashItem[];
   league: string;
   sidebarExtra?: React.ReactNode;
+  /** Shown under the empty-snapshot message: what the last crawl did. */
+  emptyNote?: string;
 }) {
   const [filters, setFilters] = useState<Filters>(defaultFilters());
   const [sort, setSort] = useState<SortOption>("price:asc");
@@ -758,6 +760,9 @@ export default function ItemSearch({
         {pageItems.length === 0 ? (
           <div className={styles.empty}>
             {items.length === 0 ? "No listings in the market snapshot yet. Check back in a few minutes." : "No listings match these filters."}
+            {items.length === 0 && emptyNote && (
+              <p className={styles.hint} style={{ marginTop: 8 }}>{emptyNote}</p>
+            )}
           </div>
         ) : (
           <ul className={styles.list}>
