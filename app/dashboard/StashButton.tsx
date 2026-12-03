@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import styles from "./dashboard.module.css";
 
 type StashTab = {
   id: string;
@@ -12,6 +13,7 @@ type StashWithItems = StashTab & {
   items: object[];
 };
 
+/** "My stash" panel: loads the signed-in account's tabs for the league. */
 export default function StashButton({ league }: { league: string }) {
   const [stashes, setStashes] = useState<StashWithItems[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -44,7 +46,7 @@ export default function StashButton({ league }: { league: string }) {
         stashesWithItems.push({ ...stash, items: stashData.items ?? [] });
       }
 
-setStashes(stashesWithItems);
+      setStashes(stashesWithItems);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
@@ -53,45 +55,33 @@ setStashes(stashesWithItems);
   }
 
   return (
-    <div>
-      <button
-        onClick={fetchStashes}
-        disabled={loading}
-        style={{
-          marginTop: 24,
-          padding: "10px 20px",
-          background: "#af6025",
-          color: "#fff",
-          border: "none",
-          borderRadius: 6,
-          fontWeight: 500,
-          cursor: loading ? "not-allowed" : "pointer",
-          opacity: loading ? 0.7 : 1,
-        }}
-      >
-        {loading ? "Loading..." : "Get Stashes"}
-      </button>
-
-      {error && (
-        <p style={{ color: "red", fontSize: 14, marginTop: 12 }}>{error}</p>
-      )}
-
-      {stashes && (
-        <pre
-          style={{
-            marginTop: 16,
-            padding: 12,
-            background: "#f5f5f5",
-            borderRadius: 6,
-            fontSize: 12,
-            overflowX: "auto",
-            whiteSpace: "pre-wrap",
-            wordBreak: "break-all",
-          }}
+    <div className={styles.panel}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <h2 className={`${styles.panelTitle} ${styles.display}`}>My stash</h2>
+        <button
+          type="button"
+          className={`${styles.button} ${styles.primary}`}
+          onClick={fetchStashes}
+          disabled={loading}
         >
-          {JSON.stringify(stashes, null, 2)}
-        </pre>
+          {loading ? "Loading…" : stashes ? "Refresh" : "Load tabs"}
+        </button>
+      </div>
+
+      {error && <p className={styles.error} role="alert">{error}</p>}
+
+      {!stashes && !error && (
+        <p className={styles.hint}>Load your {league} stash tabs to compare what you own with what&apos;s selling.</p>
       )}
+
+      {stashes && stashes.length === 0 && <p className={styles.hint}>No stash tabs found in {league}.</p>}
+
+      {stashes?.map((tab) => (
+        <div key={tab.id} className={styles.tabRow}>
+          <span>{tab.name}</span>
+          <span>{tab.items.length} items</span>
+        </div>
+      ))}
     </div>
   );
 }

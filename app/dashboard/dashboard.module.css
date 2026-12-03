@@ -1,0 +1,539 @@
+/* app/dashboard/dashboard.module.css — dashboard theme (dark, gold accent) */
+.page {
+  --bg: #0f0d0a;
+  --surface: #17130e;
+  --raised: #14110c;
+  --sunken: #0b0907;
+  --line: #2e2618;
+  --line-strong: #3a3020;
+  --text: #ece3d0;
+  --text-soft: #c9bda5;
+  --muted: #a89a80;
+  --faint: #8a7d66;
+  --gold: #e0c068;
+  --gold-strong: #c8a84b;
+  --mod: #9fb4ff;
+
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.display {
+  font-family: Cinzel, Georgia, "Times New Roman", serif;
+}
+
+/* ── Top bar ─────────────────────────────────────────────────────────── */
+.topbar {
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+}
+
+.topbarInner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 20px;
+  color: var(--gold);
+  letter-spacing: 0.04em;
+  text-decoration: none;
+}
+
+.chip {
+  padding: 4px 10px;
+  border: 1px solid #4a3c20;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--gold);
+  background: #1d170d;
+}
+
+.small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.account {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.account strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ── Layout ──────────────────────────────────────────────────────────── */
+.main {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.heading h1 {
+  margin: 0;
+  font-size: 28px;
+  color: #f1e6cc;
+}
+
+.heading p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.count {
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.count strong {
+  color: var(--gold);
+}
+
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.sidebar {
+  flex: 1 1 280px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.results {
+  flex: 999 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.footer {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--faint);
+}
+
+/* ── Panels and controls ─────────────────────────────────────────────── */
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: 15px;
+  color: var(--gold);
+  letter-spacing: 0.05em;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.input,
+.select {
+  height: 40px;
+  padding: 0 12px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.input::placeholder {
+  color: var(--faint);
+}
+
+.input:focus,
+.select:focus {
+  outline: 2px solid var(--gold);
+  outline-offset: -1px;
+}
+
+.compact {
+  height: 34px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pill {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.pillOn {
+  border-color: var(--gold);
+  background: #3a2f16;
+  color: #f3dc95;
+  font-weight: 600;
+}
+
+.button {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.primary {
+  background: var(--gold-strong);
+  border-color: var(--gold-strong);
+  color: #1a1408;
+  font-weight: 600;
+}
+
+.ghostGold {
+  height: 32px;
+  border-color: #4a3c20;
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.error {
+  margin: 0;
+  font-size: 13px;
+  color: #f2b8b5;
+}
+
+/* ── Collapsible filter groups ───────────────────────────────────────── */
+.group {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.groupToggle {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.groupBody {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ── Socket colour inputs ────────────────────────────────────────────── */
+.socketRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.socketCell {
+  width: 34px;
+  height: 34px;
+  text-align: center;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 0;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.socketCell::-webkit-outer-spin-button,
+.socketCell::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.socketMinMax {
+  width: 56px;
+  flex: none;
+  text-align: center;
+}
+
+/* ── Results ─────────────────────────────────────────────────────────── */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.sortField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sortField .select {
+  width: auto;
+  font-size: 13px;
+}
+
+.empty {
+  padding: 40px 16px;
+  text-align: center;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.card {
+  display: flex;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.cardArt {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 6px;
+  background: var(--sunken);
+  border-right: 1px solid #2a2216;
+}
+
+.linkLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gold);
+}
+
+.cardBody {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.itemName {
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.itemBase {
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.price {
+  text-align: right;
+}
+
+.priceMain {
+  font-size: 18px;
+  font-weight: 600;
+  color: #f1e6cc;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag {
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.mods {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mod {
+  font-size: 13px;
+  color: var(--mod);
+}
+
+.implicit {
+  font-size: 13px;
+  color: #c2cdf2;
+}
+
+.divider {
+  border-top: 1px solid #241d12;
+  margin: 2px 0;
+}
+
+.cardFoot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #241d12;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* ── Stash panel ─────────────────────────────────────────────────────── */
+.tabRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid #2a2216;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.tabRow span:last-child {
+  color: var(--muted);
+  white-space: nowrap;
+}

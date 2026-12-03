@@ -3,11 +3,17 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getProfile, getPublicStashTabs } from "@/lib/poe-api";
 import StashButton from "./StashButton";
-import ItemSearch from "./ItemSearch";
+import ItemSearch, { type StashItem } from "./ItemSearch";
+import styles from "./dashboard.module.css";
 
-export const dynamic = "force-dynamic";
+const LEAGUE = "Mirage"; // hard-coded as mirage league for now
 
-const LEAGUE = "Mirage";
+function timeAgo(ms: number): string {
+  const mins = Math.max(0, Math.round((Date.now() - ms) / 60_000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  return `${Math.round(mins / 60)} hr ago`;
+}
 
 export default async function Dashboard() {
   const cookieStore = await cookies();
@@ -19,28 +25,47 @@ export default async function Dashboard() {
     getPublicStashTabs(),
   ]);
 
-  const leagueItems = stashData.stashes.flatMap((s) =>
-    (s.items as any[]).map((item) => ({
-      ...item,
-      accountName: s.accountName,
-      stashName: s.stash,
-    }))
-  );
-
-  console.log("stash tab count:", stashData.stashes.length);
-  console.log("total items:", stashData.stashes.reduce((n, s) => n + (s.items as any[]).length, 0));
+  const leagueItems: StashItem[] = stashData.stashes
+    .filter((s) => s.league === LEAGUE && s.public)
+    .flatMap((s) =>
+      (s.items as StashItem[]).map((item) => ({
+        ...item,
+        accountName: s.accountName,
+        characterName: s.lastCharacterName,
+        stashName: s.stash,
+      }))
+    );
 
   return (
-    <main style={{ fontFamily: "sans-serif", maxWidth: 760, margin: "80px auto", padding: "0 1rem" }}>
-      <h1>Welcome, {profile.name}!</h1>
+    <div className={styles.page}>
+      <header className={styles.topbar}>
+        <div className={styles.topbarInner}>
+          <div className={styles.row}>
+            <a href="/" className={`${styles.brand} ${styles.display}`}>PoE-TATO</a>
+            <span className={styles.chip}>{LEAGUE} league</span>
+            <span className={styles.small}>Market snapshot · refreshed {timeAgo(stashData.fetchedAt)}</span>
+          </div>
+          <div className={styles.row}>
+            <span className={styles.account}>Signed in as <strong>{profile.name}</strong></span>
+            <a href="/api/logout" className={styles.button}>Log out</a>
+          </div>
+        </div>
+      </header>
 
-      <StashButton league={LEAGUE} />
+      <main className={styles.main}>
+        <section className={styles.heading}>
+          <div>
+            <h1 className={styles.display}>Market search</h1>
+            <p>Public stash listings in {LEAGUE}. Find underpriced bases and finished items.</p>
+          </div>
+        </section>
 
-      <ItemSearch items={leagueItems} league={LEAGUE} />
+        <ItemSearch items={leagueItems} league={LEAGUE} sidebarExtra={<StashButton league={LEAGUE} />} />
 
-      <p style={{ fontSize: 13, color: "#444", marginTop: 40 }}>
-        This product isn&apos;t affiliated with or endorsed by Grinding Gear Games in any way.
-      </p>
-    </main>
+        <footer className={styles.footer}>
+          This product isn&apos;t affiliated with or endorsed by Grinding Gear Games in any way.
+        </footer>
+      </main>
+    </div>
   );
 }

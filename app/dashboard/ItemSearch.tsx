@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import styles from "./dashboard.module.css";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export type StashItem = {
+  id?: string;
   name: string;
   typeLine: string;
   baseType?: string;
@@ -28,6 +30,9 @@ export type StashItem = {
   gemLevel?: number;
   accountName?: string;
   stashName?: string;
+  characterName?: string;
+  x?: number;
+  y?: number;
   w?: number;
   h?: number;
 };
@@ -118,12 +123,12 @@ function frameLabel(item: StashItem): string {
 }
 
 const RARITY_COLORS: Record<string, { name: string; base: string; border: string }> = {
-  Normal:            { name: "#c8c8c8", base: "#c8c8c8", border: "#505050" },
-  Magic:             { name: "#8888ff", base: "#8888ff", border: "#393984" },
-  Rare:              { name: "#ffff77", base: "#c8c800", border: "#5a5a00" },
-  Unique:            { name: "#af6025", base: "#af6025", border: "#5a3010" },
-  Gem:               { name: "#1ba29b", base: "#1ba29b", border: "#0d6b67" },
-  Currency:          { name: "#aa9e82", base: "#aa9e82", border: "#4a4432" },
+  Normal:            { name: "#d4d4d4", base: "#c8c8c8", border: "#505050" },
+  Magic:             { name: "#9a9aff", base: "#8888ff", border: "#393984" },
+  Rare:              { name: "#f2e36b", base: "#c8c800", border: "#5a5a00" },
+  Unique:            { name: "#e08a44", base: "#af6025", border: "#5a3010" },
+  Gem:               { name: "#3cc4bb", base: "#1ba29b", border: "#0d6b67" },
+  Currency:          { name: "#c9b98f", base: "#aa9e82", border: "#4a4432" },
   "Divination Card": { name: "#e8e8e8", base: "#e8e8e8", border: "#555" },
 };
 function rarityStyle(item: StashItem) {
@@ -280,37 +285,42 @@ function applyFilters(items: StashItem[], f: Filters): StashItem[] {
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const ITEM_CATEGORIES = ["Any","Weapon","Armour","Accessory","Flask","Gem","Jewel","Map","Currency","Card","Heist","Sanctum"];
-const RARITY_OPTIONS  = ["Any","Normal","Magic","Rare","Unique"];
+const RARITY_OPTIONS  = ["Any","Normal","Magic","Rare","Unique","Gem","Currency","Divination Card"];
 const CHAR_CLASSES    = ["Any","Marauder","Ranger","Witch","Duelist","Templar","Shadow","Scion"];
 const SALE_TYPES      = ["Any","Buyout or Fixed Price","Negotiable"];
 const CURRENCIES      = ["chaos","divine","exalted","regal","vaal","alch","fusing","alt","chrome","scour","jewellers"];
 const TRI_OPTIONS     = ["Any","Yes","No"];
 const SOCKET_COLORS: SocketColor[] = ["R", "G", "B", "W"];
 
-// ── Shared style tokens ───────────────────────────────────────────────────────
+const QUICK_RARITIES = ["Any", "Normal", "Magic", "Rare", "Unique", "Gem"];
+const QUICK_LINKS = ["", "4", "5", "6"];
 
-const T = {
-  input: {
-    background: "#0a0a0a", border: "1px solid #2e2410", borderRadius: 3,
-    color: "#c8c8c8", fontSize: 11, padding: "3px 6px", outline: "none",
-    fontFamily: "sans-serif", width: "100%", boxSizing: "border-box" as const,
-  },
-  select: {
-    background: "#0a0a0a", border: "1px solid #2e2410", borderRadius: 3,
-    color: "#c8c8c8", fontSize: 11, padding: "3px 5px", outline: "none",
-    fontFamily: "sans-serif", cursor: "pointer", width: "100%", boxSizing: "border-box" as const,
-  },
-  label: { fontSize: 11, color: "#7f6a3e", display: "block", marginBottom: 3 } as React.CSSProperties,
-  sectionTitle: {
-    fontSize: 12, fontWeight: 700, color: "#c8a84b", letterSpacing: "0.06em",
-    fontFamily: "'Georgia', serif", margin: 0, paddingBottom: 4,
-    borderBottom: "1px solid #2e2410", display: "block",
-  } as React.CSSProperties,
-  panel: {
-    background: "#0d0b08", border: "1px solid #2e2410", borderRadius: 4,
-    padding: "10px 12px", marginBottom: 6,
-  } as React.CSSProperties,
-};
+type SortOption = `${SortKey}:${SortDir}`;
+const SORT_OPTIONS: { value: SortOption; label: string }[] = [
+  { value: "price:asc", label: "Price: low to high" },
+  { value: "price:desc", label: "Price: high to low" },
+  { value: "ilvl:desc", label: "Item level: high to low" },
+  { value: "name:asc", label: "Name: A to Z" },
+];
+
+function cx(...names: (string | false | undefined)[]) {
+  return names.filter(Boolean).join(" ");
+}
+
+function formatAmount(n: number) {
+  return n % 1 === 0 ? String(n) : n.toFixed(1);
+}
+
+/** The in-game whisper a buyer pastes into chat. */
+function whisperFor(item: StashItem, league: string): string | null {
+  if (!item.characterName) return null;
+  const price = parsePrice(item.note);
+  const name = [item.name, item.typeLine].filter(Boolean).join(" ").trim();
+  const priceText = price ? ` listed for ${formatAmount(price.amount)} ${price.currency}` : "";
+  const where = item.x !== undefined && item.y !== undefined
+    ? `; position: left ${item.x + 1}, top ${item.y + 1}` : "";
+  return `@${item.characterName} Hi, I would like to buy your ${name}${priceText} in ${league} (stash tab "${item.stashName ?? ""}"${where})`;
+}
 
 // ── Socket Filter Row ─────────────────────────────────────────────────────────
 
@@ -322,78 +332,46 @@ function SocketFilterRow({
   onChange: (v: SocketFilter) => void;
 }) {
   function setColorCount(c: SocketColor, val: string) {
-    // Only allow 0-6
     const clamped = val === "" ? "" : String(Math.min(6, Math.max(0, parseInt(val) || 0)));
     onChange({ ...value, colorCounts: { ...value.colorCounts, [c]: clamped } });
   }
 
   return (
-    <div style={{ marginBottom: 8 }}>
-      <label style={T.label}>{label}</label>
-      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-
-        {/* Per-colour count inputs styled as coloured cells */}
+    <div className={styles.field}>
+      <span>{label}</span>
+      <div className={styles.socketRow}>
         {SOCKET_COLORS.map((c) => {
-          const style = SOCKET_CELL[c];
-          const val = value.colorCounts[c];
-          const active = val !== "";
+          const cell = SOCKET_CELL[c];
+          const active = value.colorCounts[c] !== "";
           return (
-            <div key={c} style={{ position: "relative", flexShrink: 0 }}>
-              <input
-                type="number"
-                min={0}
-                max={6}
-                value={val}
-                placeholder={style.label}
-                onChange={(e) => setColorCount(c, e.target.value)}
-                style={{
-                  width: 28,
-                  height: 26,
-                  textAlign: "center",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  fontFamily: "sans-serif",
-                  borderRadius: 3,
-                  outline: "none",
-                  cursor: "text",
-                  boxSizing: "border-box",
-                  padding: 0,
-                  // Active = show number with colour tint; idle = show letter label dimly
-                  background: active ? style.bg : "#0a0a0a",
-                  border: `1px solid ${active ? style.borderActive : "#2e2410"}`,
-                  color: active ? style.activeColor : "#3a3a3a",
-                  // Hide the browser spinner arrows
-                  MozAppearance: "textfield" as any,
-                }}
-                // Also hide spinner on webkit via inline style trick
-                onFocus={(e) => (e.target.style.color = style.activeColor)}
-                onBlur={(e) => {
-                  e.target.style.color = val !== "" ? style.activeColor : "#3a3a3a";
-                }}
-              />
-            </div>
+            <input
+              key={c}
+              className={styles.socketCell}
+              type="number" min={0} max={6}
+              aria-label={`${label}: minimum ${c} sockets`}
+              placeholder={cell.label}
+              value={value.colorCounts[c]}
+              onChange={(e) => setColorCount(c, e.target.value)}
+              style={{
+                background: active ? cell.bg : undefined,
+                borderColor: active ? cell.borderActive : undefined,
+                color: cell.activeColor,
+              }}
+            />
           );
         })}
-
-        {/* Total min / max */}
-        <input
-          style={{ ...T.input, width: 44, flex: "none", textAlign: "center" }}
-          type="number" min={0} max={6} placeholder="min"
-          value={value.min}
-          onChange={(e) => onChange({ ...value, min: e.target.value })}
-        />
-        <input
-          style={{ ...T.input, width: 44, flex: "none", textAlign: "center" }}
-          type="number" min={0} max={6} placeholder="max"
-          value={value.max}
-          onChange={(e) => onChange({ ...value, max: e.target.value })}
-        />
+        <input className={cx(styles.input, styles.compact, styles.socketMinMax)}
+          type="number" min={0} max={6} placeholder="min" aria-label={`${label}: minimum`}
+          value={value.min} onChange={(e) => onChange({ ...value, min: e.target.value })} />
+        <input className={cx(styles.input, styles.compact, styles.socketMinMax)}
+          type="number" min={0} max={6} placeholder="max" aria-label={`${label}: maximum`}
+          value={value.max} onChange={(e) => onChange({ ...value, max: e.target.value })} />
       </div>
     </div>
   );
 }
 
-// ── Socket Overlay (on item icon) ─────────────────────────────────────────────
+// ── Socket Overlay (on item art) ──────────────────────────────────────────────
 
 function getSocketPositions(count: number, cols: number): { x: number; y: number }[] {
   const positions: { x: number; y: number }[] = [];
@@ -405,14 +383,14 @@ function getSocketPositions(count: number, cols: number): { x: number; y: number
   return positions;
 }
 
-function SocketOverlay({ sockets, itemW }: {
+function SocketOverlay({ sockets, itemW, floating }: {
   sockets: NonNullable<StashItem["sockets"]>;
   itemW: number;
+  floating: boolean;
 }) {
   const cols = Math.min(itemW, 2);
   const CELL = 18;
   const SOCKET_R = 7;
-  const LINK_W = 3;
   const PAD = 2;
 
   const positions = getSocketPositions(sockets.length, cols);
@@ -431,22 +409,21 @@ function SocketOverlay({ sockets, itemW }: {
   }
 
   return (
-    <svg width={svgW} height={svgH}
-      style={{ position: "absolute", bottom: PAD, left: "50%", transform: "translateX(-50%)" }}>
+    <svg width={svgW} height={svgH} aria-hidden="true"
+      style={floating ? { position: "absolute", bottom: 28, left: "50%", transform: "translateX(-50%)" } : undefined}>
       {links.map((l, i) => (
         <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2}
-          stroke="#c8a84b" strokeWidth={LINK_W} strokeLinecap="round" />
+          stroke="#c8a84b" strokeWidth={3} strokeLinecap="round" />
       ))}
       {sockets.map((s, i) => {
         const pos = positions[i];
-        const cx = PAD + pos.x * CELL + CELL / 2;
-        const cy = PAD + pos.y * CELL + CELL / 2;
+        const cxp = PAD + pos.x * CELL + CELL / 2;
+        const cyp = PAD + pos.y * CELL + CELL / 2;
         const sc = socketIconColor(s.sColour);
         return (
           <g key={i}>
-            <circle cx={cx} cy={cy} r={SOCKET_R} fill={sc.rim} />
-            <circle cx={cx} cy={cy} r={SOCKET_R - 2.5} fill={sc.fill} />
-            <circle cx={cx - 1.5} cy={cy - 2} r={1.5} fill="rgba(255,255,255,0.25)" />
+            <circle cx={cxp} cy={cyp} r={SOCKET_R} fill={sc.rim} />
+            <circle cx={cxp} cy={cyp} r={SOCKET_R - 2.5} fill={sc.fill} />
           </g>
         );
       })}
@@ -456,102 +433,104 @@ function SocketOverlay({ sockets, itemW }: {
 
 // ── Item Card ─────────────────────────────────────────────────────────────────
 
-function ItemCard({ item }: { item: StashItem }) {
+function ItemCard({ item, league }: { item: StashItem; league: string }) {
+  const [copied, setCopied] = useState(false);
   const price = parsePrice(item.note);
   const rarity = rarityStyle(item);
   const label = frameLabel(item);
   const displayName = item.name && item.name !== item.typeLine ? item.name : null;
   const displayType = item.typeLine || item.name;
-  const allMods = [...(item.implicitMods ?? []), ...(item.explicitMods ?? [])];
-  const CELL_PX = 47;
   const itemW = item.w ?? 2;
   const itemH = item.h ?? 4;
-  const iconW = itemW * CELL_PX;
-  const iconH = itemH * CELL_PX;
+  const CELL_PX = 40;
+  const artW = 96;
+  const sockets = item.sockets ?? [];
+  const linkSize = largestGroup(sockets).size;
+  const chaos = chaosValue(price);
+  const whisper = whisperFor(item, league);
+
+  const tags: { text: string; color?: string }[] = [];
+  if (item.ilvl) tags.push({ text: `ilvl ${item.ilvl}` });
+  tags.push({ text: label });
+  if (item.quality) tags.push({ text: `${item.quality}% quality` });
+  if (item.gemLevel) tags.push({ text: `Level ${item.gemLevel}` });
+  if (item.corrupted) tags.push({ text: "Corrupted", color: "#ff8a80" });
+  if (item.mirrored) tags.push({ text: "Mirrored", color: "#7cc7c7" });
+  if (item.fractured) tags.push({ text: "Fractured", color: "#d8c47f" });
+  if (item.synthesised) tags.push({ text: "Synthesised", color: "#d2a8ff" });
+  if (item.identified === false) tags.push({ text: "Unidentified", color: "#ff8a80" });
+
+  async function copyWhisper() {
+    if (!whisper) return;
+    try {
+      await navigator.clipboard.writeText(whisper);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  }
 
   return (
-    <li style={{
-      background: "linear-gradient(180deg, #1a1208 0%, #0d0d0d 100%)",
-      border: `1px solid ${rarity.border}`,
-      borderRadius: 4,
-      overflow: "hidden",
-      fontFamily: "'Georgia', serif",
-      display: "flex",
-    }}>
-      {item.icon && (
-        <div style={{
-          position: "relative", width: iconW, minWidth: iconW,
-          background: "rgba(0,0,0,0.55)", borderRight: `1px solid ${rarity.border}`,
-          display: "flex", alignItems: "center", justifyContent: "center", padding: "8px 4px",
-        }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={item.icon} alt={displayName ?? displayType}
-            width={iconW - 8} height={iconH}
-            style={{ objectFit: "contain", display: "block", imageRendering: "pixelated" }} />
-          {item.sockets && item.sockets.length > 0 && (
-            <SocketOverlay sockets={item.sockets} itemW={itemW} />
-          )}
-        </div>
-      )}
+    <li className={styles.card} style={{ boxShadow: `inset 0 2px 0 ${rarity.name}55` }}>
+      <div className={styles.cardArt} style={{ width: artW }}>
+        {item.icon ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={item.icon} alt="" width={itemW * CELL_PX} height={itemH * CELL_PX}
+            style={{ objectFit: "contain", display: "block", maxWidth: "100%" }} />
+        ) : null}
+        {sockets.length > 0 && <SocketOverlay sockets={sockets} itemW={itemW} floating={!!item.icon} />}
+        <span className={styles.linkLabel}>
+          {sockets.length > 0 ? `${sockets.length}S${linkSize > 1 ? ` ${linkSize}L` : ""}` : "—"}
+        </span>
+      </div>
 
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-        <div style={{
-          borderBottom: `1px solid ${rarity.border}`,
-          padding: "7px 12px 6px", textAlign: "center", background: "rgba(0,0,0,0.35)",
-        }}>
-          {displayName ? (
-            <>
-              <div style={{ color: rarity.name, fontSize: 14, fontWeight: 700, letterSpacing: "0.05em" }}>{displayName}</div>
-              <div style={{ color: rarity.base, fontSize: 12, opacity: 0.8, marginTop: 1, letterSpacing: "0.03em" }}>{displayType}</div>
-            </>
-          ) : (
-            <div style={{ color: rarity.name, fontSize: 14, fontWeight: 700, letterSpacing: "0.05em" }}>{displayType}</div>
-          )}
-        </div>
-
-        <div style={{ padding: "7px 12px", display: "flex", gap: 12, alignItems: "flex-start", flex: 1 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px", marginBottom: allMods.length ? 5 : 0 }}>
-              {item.ilvl !== undefined && (
-                <span style={{ fontSize: 11, color: "#7f7f7f" }}>Item Level: <span style={{ color: "#c8c8c8" }}>{item.ilvl}</span></span>
-              )}
-              <span style={{ fontSize: 11, color: "#7f7f7f" }}>{label}</span>
-              {item.corrupted   && <span style={{ fontSize: 11, color: "#d20000" }}>Corrupted</span>}
-              {item.mirrored    && <span style={{ fontSize: 11, color: "#7cc7c7" }}>Mirrored</span>}
-              {item.fractured   && <span style={{ fontSize: 11, color: "#a29160" }}>Fractured</span>}
-              {item.synthesised && <span style={{ fontSize: 11, color: "#c98fff" }}>Synthesised</span>}
+      <div className={styles.cardBody}>
+        <div className={styles.cardHead}>
+          <div style={{ minWidth: 0 }}>
+            <div className={cx(styles.itemName, styles.display)} style={{ color: rarity.name }}>
+              {displayName ?? displayType}
             </div>
-            {allMods.length > 0 && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                {item.implicitMods?.map((mod, i) => (
-                  <div key={`imp-${i}`} style={{ fontSize: 12, color: "#7e98b7", lineHeight: 1.4 }}>{mod}</div>
-                ))}
-                {item.implicitMods?.length && item.explicitMods?.length
-                  ? <div style={{ borderTop: "1px solid #2a2a2a", margin: "3px 0" }} /> : null}
-                {item.explicitMods?.map((mod, i) => (
-                  <div key={`exp-${i}`} style={{ fontSize: 12, color: "#7e98b7", lineHeight: 1.4 }}>{mod}</div>
-                ))}
-              </div>
-            )}
+            {displayName && <div className={styles.itemBase}>{displayType}</div>}
           </div>
-
-          <div style={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, minWidth: 72 }}>
+          <div className={styles.price}>
             {price ? (
-              <div style={{ background: "rgba(0,0,0,0.5)", border: "1px solid #4a4432", borderRadius: 3, padding: "4px 10px", textAlign: "center", lineHeight: 1.3 }}>
-                <div style={{ fontSize: 13, color: "#c8c8c8", fontWeight: 700, fontFamily: "sans-serif" }}>
-                  {price.amount % 1 === 0 ? price.amount : price.amount.toFixed(1)}
-                </div>
-                <div style={{ fontSize: 10, color: "#aa9e82", letterSpacing: "0.04em", fontFamily: "sans-serif" }}>{price.currency}</div>
-              </div>
+              <>
+                <div className={styles.priceMain}>{formatAmount(price.amount)} {price.currency}</div>
+                {price.currency !== "chaos" && chaos >= 0 && (
+                  <div className={styles.small}>≈ {Math.round(chaos)} chaos</div>
+                )}
+              </>
             ) : (
-              <div style={{ fontSize: 10, color: "#333", fontStyle: "italic", fontFamily: "sans-serif" }}>no price</div>
-            )}
-            {item.accountName && (
-              <div style={{ fontSize: 10, color: "#555", textAlign: "right", maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "sans-serif" }}>
-                {item.accountName}
-              </div>
+              <div className={styles.small}>No price</div>
             )}
           </div>
+        </div>
+
+        <div className={styles.tags}>
+          {tags.map((t) => (
+            <span key={t.text} className={styles.tag} style={t.color ? { color: t.color } : undefined}>{t.text}</span>
+          ))}
+        </div>
+
+        {(item.implicitMods?.length || item.explicitMods?.length) ? (
+          <div className={styles.mods}>
+            {item.implicitMods?.map((mod, i) => <div key={`imp-${i}`} className={styles.implicit}>{mod}</div>)}
+            {item.implicitMods?.length && item.explicitMods?.length ? <div className={styles.divider} /> : null}
+            {item.explicitMods?.map((mod, i) => <div key={`exp-${i}`} className={styles.mod}>{mod}</div>)}
+          </div>
+        ) : null}
+
+        <div className={styles.cardFoot}>
+          <span>
+            {item.accountName ? <>Seller {item.accountName}</> : "Unknown seller"}
+            {item.stashName ? <> · tab “{item.stashName}”</> : null}
+          </span>
+          {whisper && (
+            <button type="button" className={cx(styles.button, styles.ghostGold)} onClick={copyWhisper}>
+              {copied ? "Copied" : "Copy whisper"}
+            </button>
+          )}
         </div>
       </div>
     </li>
@@ -562,13 +541,13 @@ function ItemCard({ item }: { item: StashItem }) {
 
 function RangeRow({ label, value, onChange }: { label: string; value: RangeFilter; onChange: (v: RangeFilter) => void }) {
   return (
-    <div style={{ marginBottom: 6 }}>
-      <label style={T.label}>{label}</label>
-      <div style={{ display: "flex", gap: 4 }}>
-        <input style={T.input} type="number" placeholder="min" value={value.min}
-          onChange={(e) => onChange({ ...value, min: e.target.value })} />
-        <input style={T.input} type="number" placeholder="max" value={value.max}
-          onChange={(e) => onChange({ ...value, max: e.target.value })} />
+    <div className={styles.field}>
+      <span>{label}</span>
+      <div className={styles.pair}>
+        <input className={cx(styles.input, styles.compact)} type="number" placeholder="min" aria-label={`${label} minimum`}
+          value={value.min} onChange={(e) => onChange({ ...value, min: e.target.value })} />
+        <input className={cx(styles.input, styles.compact)} type="number" placeholder="max" aria-label={`${label} maximum`}
+          value={value.max} onChange={(e) => onChange({ ...value, max: e.target.value })} />
       </div>
     </div>
   );
@@ -576,237 +555,226 @@ function RangeRow({ label, value, onChange }: { label: string; value: RangeFilte
 
 function SelectRow({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (v: string) => void }) {
   return (
-    <div style={{ marginBottom: 6 }}>
-      <label style={T.label}>{label}</label>
-      <select style={T.select} value={value} onChange={(e) => onChange(e.target.value)}>
+    <label className={styles.field}>
+      {label}
+      <select className={cx(styles.select, styles.compact)} value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => <option key={o} value={o}>{o}</option>)}
       </select>
-    </div>
+    </label>
   );
 }
 
-function CollapsibleSection({ title, children, defaultOpen = false }: { title: string; children: React.ReactNode; defaultOpen?: boolean }) {
+function FilterGroup({ title, children, defaultOpen = false }: { title: string; children: React.ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div style={T.panel}>
-      <button onClick={() => setOpen((o) => !o)} style={{
-        background: "none", border: "none", cursor: "pointer", width: "100%",
-        textAlign: "left", padding: 0, display: "flex", justifyContent: "space-between", alignItems: "center",
-      }}>
-        <span style={T.sectionTitle}>{title}</span>
-        <span style={{ color: "#7f6a3e", fontSize: 11, marginTop: -2 }}>{open ? "▲" : "▼"}</span>
+    <div className={styles.group}>
+      <button type="button" className={styles.groupToggle} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span>{title}</span>
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
+          style={{ transform: open ? "rotate(180deg)" : undefined, transition: "transform 0.15s" }}>
+          <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
-      {open && <div style={{ marginTop: 8 }}>{children}</div>}
+      {open && <div className={styles.groupBody}>{children}</div>}
     </div>
   );
-}
-
-function TwoCol({ children }: { children: React.ReactNode }) {
-  return <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 10px" }}>{children}</div>;
 }
 
 // ── Main Component ────────────────────────────────────────────────────────────
 
-export default function ItemSearch({ items, league }: { items: StashItem[]; league: string }) {
-  const [draft, setDraft] = useState<Filters>(defaultFilters());
-  const [committed, setCommitted] = useState<Filters>(defaultFilters());
-  const [sortKey, setSortKey] = useState<SortKey>("name");
-  const [sortDir, setSortDir] = useState<SortDir>("asc");
+export default function ItemSearch({
+  items, league, sidebarExtra,
+}: {
+  items: StashItem[];
+  league: string;
+  sidebarExtra?: React.ReactNode;
+}) {
+  const [filters, setFilters] = useState<Filters>(defaultFilters());
+  const [sort, setSort] = useState<SortOption>("price:asc");
   const [page, setPage] = useState(0);
   const PAGE_SIZE = 25;
 
-  function setDraftField<K extends keyof Filters>(key: K, val: Filters[K]) {
-    setDraft((prev) => ({ ...prev, [key]: val }));
-  }
-  function setDraftRange(key: keyof Filters, val: RangeFilter) {
-    setDraft((prev) => ({ ...prev, [key]: val }));
-  }
-  function setDraftSocket(key: "sockets" | "links", val: SocketFilter) {
-    setDraft((prev) => ({ ...prev, [key]: val }));
+  function set<K extends keyof Filters>(key: K, val: Filters[K]) {
+    setFilters((prev) => ({ ...prev, [key]: val }));
+    setPage(0);
   }
 
-  function handleSearch() { setCommitted(draft); setPage(0); }
-  function handleClear() { const f = defaultFilters(); setDraft(f); setCommitted(f); setPage(0); }
-  function handleKeyDown(e: React.KeyboardEvent) { if (e.key === "Enter") handleSearch(); }
+  function reset() { setFilters(defaultFilters()); setPage(0); }
+
+  const [sortKey, sortDir] = sort.split(":") as [SortKey, SortDir];
 
   const filtered = useMemo(() => {
-    return applyFilters(items, committed).sort((a, b) => {
+    return applyFilters(items, filters).sort((a, b) => {
       let cmp = 0;
       if (sortKey === "name") cmp = (a.name || a.typeLine).toLowerCase().localeCompare((b.name || b.typeLine).toLowerCase());
-      else if (sortKey === "price") cmp = chaosValue(parsePrice(a.note)) - chaosValue(parsePrice(b.note));
+      else if (sortKey === "price") {
+        // Unpriced items always sink to the bottom.
+        const pa = chaosValue(parsePrice(a.note)), pb = chaosValue(parsePrice(b.note));
+        if (pa < 0 || pb < 0) return (pa < 0 ? 1 : 0) - (pb < 0 ? 1 : 0);
+        cmp = pa - pb;
+      }
       else if (sortKey === "ilvl") cmp = (a.ilvl ?? 0) - (b.ilvl ?? 0);
       return sortDir === "asc" ? cmp : -cmp;
     });
-  }, [items, committed, sortKey, sortDir]);
+  }, [items, filters, sortKey, sortDir]);
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
   const pageItems = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
-  function toggleSort(key: SortKey) {
-    if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    else { setSortKey(key); setSortDir("asc"); }
-    setPage(0);
-  }
-
   return (
-    <div style={{ marginTop: 32, display: "grid", gridTemplateColumns: "240px 1fr", gap: 16, alignItems: "start" }}>
-
+    <div className={styles.columns}>
       {/* ── Sidebar ── */}
-      <aside>
-        <CollapsibleSection title="Type Filters" defaultOpen>
-          <SelectRow label="Item Category" value={draft.itemCategory} options={ITEM_CATEGORIES} onChange={(v) => setDraftField("itemCategory", v)} />
-          <SelectRow label="Item Rarity" value={draft.itemRarity} options={RARITY_OPTIONS} onChange={(v) => setDraftField("itemRarity", v)} />
-        </CollapsibleSection>
+      <aside className={styles.sidebar}>
+        <div className={styles.panel}>
+          <h2 className={cx(styles.panelTitle, styles.display)}>Filters</h2>
 
-        <CollapsibleSection title="Weapon Filters">
-          <TwoCol>
-            <RangeRow label="Damage" value={draft.damage} onChange={(v) => setDraftRange("damage", v)} />
-            <RangeRow label="Attacks per Second" value={draft.aps} onChange={(v) => setDraftRange("aps", v)} />
-            <RangeRow label="Critical Chance" value={draft.critChance} onChange={(v) => setDraftRange("critChance", v)} />
-            <RangeRow label="Damage per Second" value={draft.dps} onChange={(v) => setDraftRange("dps", v)} />
-            <RangeRow label="Physical DPS" value={draft.physDps} onChange={(v) => setDraftRange("physDps", v)} />
-            <RangeRow label="Elemental DPS" value={draft.elemDps} onChange={(v) => setDraftRange("elemDps", v)} />
-          </TwoCol>
-        </CollapsibleSection>
+          <label className={styles.field}>
+            Item name or base
+            <input className={styles.input} type="search" placeholder="e.g. Astral Plate"
+              value={filters.query} onChange={(e) => set("query", e.target.value)} />
+          </label>
 
-        <CollapsibleSection title="Armour Filters">
-          <TwoCol>
-            <RangeRow label="Armour" value={draft.armour} onChange={(v) => setDraftRange("armour", v)} />
-            <RangeRow label="Evasion" value={draft.evasion} onChange={(v) => setDraftRange("evasion", v)} />
-            <RangeRow label="Energy Shield" value={draft.energyShield} onChange={(v) => setDraftRange("energyShield", v)} />
-            <RangeRow label="Ward" value={draft.ward} onChange={(v) => setDraftRange("ward", v)} />
-            <RangeRow label="Block" value={draft.block} onChange={(v) => setDraftRange("block", v)} />
-            <RangeRow label="Base Percentile" value={draft.basePercentile} onChange={(v) => setDraftRange("basePercentile", v)} />
-          </TwoCol>
-        </CollapsibleSection>
-
-        {/* ── Socket Filters ── */}
-        <CollapsibleSection title="Socket Filters" defaultOpen>
-          <SocketFilterRow label="Sockets" value={draft.sockets}
-            onChange={(v) => setDraftSocket("sockets", v)} />
-          <SocketFilterRow label="Link Groups" value={draft.links}
-            onChange={(v) => setDraftSocket("links", v)} />
-        </CollapsibleSection>
-
-        <CollapsibleSection title="Requirements">
-          <TwoCol>
-            <RangeRow label="Level" value={draft.reqLevel} onChange={(v) => setDraftRange("reqLevel", v)} />
-            <RangeRow label="Strength" value={draft.reqStr} onChange={(v) => setDraftRange("reqStr", v)} />
-            <RangeRow label="Dexterity" value={draft.reqDex} onChange={(v) => setDraftRange("reqDex", v)} />
-            <RangeRow label="Intelligence" value={draft.reqInt} onChange={(v) => setDraftRange("reqInt", v)} />
-          </TwoCol>
-          <SelectRow label="Character Class" value={draft.charClass} options={CHAR_CLASSES} onChange={(v) => setDraftField("charClass", v)} />
-        </CollapsibleSection>
-
-        <CollapsibleSection title="Miscellaneous">
-          <TwoCol>
-            <RangeRow label="Quality" value={draft.quality} onChange={(v) => setDraftRange("quality", v)} />
-            <RangeRow label="Item Level" value={draft.itemLevel} onChange={(v) => setDraftRange("itemLevel", v)} />
-            <RangeRow label="Gem Level" value={draft.gemLevel} onChange={(v) => setDraftRange("gemLevel", v)} />
-          </TwoCol>
-          <TwoCol>
-            <SelectRow label="Identified" value={draft.identified} options={TRI_OPTIONS} onChange={(v) => setDraftField("identified", v)} />
-            <SelectRow label="Corrupted" value={draft.corrupted} options={TRI_OPTIONS} onChange={(v) => setDraftField("corrupted", v)} />
-            <SelectRow label="Mirrored" value={draft.mirrored} options={TRI_OPTIONS} onChange={(v) => setDraftField("mirrored", v)} />
-            <SelectRow label="Split" value={draft.split} options={TRI_OPTIONS} onChange={(v) => setDraftField("split", v)} />
-            <SelectRow label="Fractured" value={draft.fractured} options={TRI_OPTIONS} onChange={(v) => setDraftField("fractured", v)} />
-            <SelectRow label="Synthesised" value={draft.synthesised} options={TRI_OPTIONS} onChange={(v) => setDraftField("synthesised", v)} />
-          </TwoCol>
-        </CollapsibleSection>
-
-        <CollapsibleSection title="Trade Filters" defaultOpen>
-          <div style={{ marginBottom: 6 }}>
-            <label style={T.label}>Seller Account</label>
-            <input style={T.input} type="text" placeholder="Enter account name…"
-              value={draft.sellerAccount}
-              onChange={(e) => setDraftField("sellerAccount", e.target.value)}
-              onKeyDown={handleKeyDown} />
-          </div>
-          <SelectRow label="Sale Type" value={draft.saleType} options={SALE_TYPES} onChange={(v) => setDraftField("saleType", v)} />
-          <div style={{ marginBottom: 6 }}>
-            <label style={T.label}>Buyout Price</label>
-            <div style={{ display: "flex", gap: 4 }}>
-              <input style={T.input} type="number" placeholder="min" value={draft.minPrice}
-                onChange={(e) => setDraftField("minPrice", e.target.value)} />
-              <input style={T.input} type="number" placeholder="max" value={draft.maxPrice}
-                onChange={(e) => setDraftField("maxPrice", e.target.value)} />
+          <div className={styles.field}>
+            <span>Rarity</span>
+            <div className={styles.pills}>
+              {QUICK_RARITIES.map((r) => (
+                <button key={r} type="button" aria-pressed={filters.itemRarity === r}
+                  className={cx(styles.pill, filters.itemRarity === r && styles.pillOn)}
+                  onClick={() => set("itemRarity", r)}>{r}</button>
+              ))}
             </div>
-            <select style={{ ...T.select, marginTop: 4 }} value={draft.priceCurrency}
-              onChange={(e) => setDraftField("priceCurrency", e.target.value)}>
+          </div>
+
+          <div className={styles.field}>
+            <span>Minimum links</span>
+            <div className={styles.pills}>
+              {QUICK_LINKS.map((n) => (
+                <button key={n || "any"} type="button" aria-pressed={filters.links.min === n}
+                  className={cx(styles.pill, filters.links.min === n && styles.pillOn)}
+                  onClick={() => set("links", { ...filters.links, min: n })}>{n ? `${n}L+` : "Any"}</button>
+              ))}
+            </div>
+          </div>
+
+          <div className={styles.field}>
+            <span>Buyout price</span>
+            <div className={styles.pair}>
+              <input className={cx(styles.input, styles.compact)} type="number" placeholder="min" aria-label="Minimum price"
+                value={filters.minPrice} onChange={(e) => set("minPrice", e.target.value)} />
+              <input className={cx(styles.input, styles.compact)} type="number" placeholder="max" aria-label="Maximum price"
+                value={filters.maxPrice} onChange={(e) => set("maxPrice", e.target.value)} />
+            </div>
+            <select className={cx(styles.select, styles.compact)} aria-label="Price currency"
+              value={filters.priceCurrency} onChange={(e) => set("priceCurrency", e.target.value)}>
               {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
-        </CollapsibleSection>
 
-        {/* Search / Clear */}
-        <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-          <button onClick={handleSearch} style={{
-            flex: 1,
-            background: "linear-gradient(180deg, #5a3a10 0%, #3a2008 100%)",
-            border: "1px solid #8a6020", borderRadius: 3,
-            color: "#f0c060", fontSize: 12, fontWeight: 700,
-            fontFamily: "'Georgia', serif", letterSpacing: "0.06em",
-            padding: "7px 0", cursor: "pointer",
-          }}>Search</button>
-          <button onClick={handleClear} style={{
-            flex: 1, background: "none", border: "1px solid #2e2410", borderRadius: 3,
-            color: "#7f6a3e", fontSize: 12, fontFamily: "sans-serif",
-            padding: "7px 0", cursor: "pointer",
-          }}>Clear</button>
+          <FilterGroup title="Type">
+            <SelectRow label="Item category" value={filters.itemCategory} options={ITEM_CATEGORIES} onChange={(v) => set("itemCategory", v)} />
+            <SelectRow label="Item rarity" value={filters.itemRarity} options={RARITY_OPTIONS} onChange={(v) => set("itemRarity", v)} />
+          </FilterGroup>
+
+          <FilterGroup title="Weapon">
+            <div className={styles.grid2}>
+              <RangeRow label="Damage" value={filters.damage} onChange={(v) => set("damage", v)} />
+              <RangeRow label="Attacks per second" value={filters.aps} onChange={(v) => set("aps", v)} />
+              <RangeRow label="Critical chance" value={filters.critChance} onChange={(v) => set("critChance", v)} />
+              <RangeRow label="Damage per second" value={filters.dps} onChange={(v) => set("dps", v)} />
+              <RangeRow label="Physical DPS" value={filters.physDps} onChange={(v) => set("physDps", v)} />
+              <RangeRow label="Elemental DPS" value={filters.elemDps} onChange={(v) => set("elemDps", v)} />
+            </div>
+          </FilterGroup>
+
+          <FilterGroup title="Armour">
+            <div className={styles.grid2}>
+              <RangeRow label="Armour" value={filters.armour} onChange={(v) => set("armour", v)} />
+              <RangeRow label="Evasion" value={filters.evasion} onChange={(v) => set("evasion", v)} />
+              <RangeRow label="Energy shield" value={filters.energyShield} onChange={(v) => set("energyShield", v)} />
+              <RangeRow label="Ward" value={filters.ward} onChange={(v) => set("ward", v)} />
+              <RangeRow label="Block" value={filters.block} onChange={(v) => set("block", v)} />
+              <RangeRow label="Base percentile" value={filters.basePercentile} onChange={(v) => set("basePercentile", v)} />
+            </div>
+          </FilterGroup>
+
+          <FilterGroup title="Sockets">
+            <SocketFilterRow label="Sockets" value={filters.sockets} onChange={(v) => set("sockets", v)} />
+            <SocketFilterRow label="Link groups" value={filters.links} onChange={(v) => set("links", v)} />
+          </FilterGroup>
+
+          <FilterGroup title="Requirements">
+            <div className={styles.grid2}>
+              <RangeRow label="Level" value={filters.reqLevel} onChange={(v) => set("reqLevel", v)} />
+              <RangeRow label="Strength" value={filters.reqStr} onChange={(v) => set("reqStr", v)} />
+              <RangeRow label="Dexterity" value={filters.reqDex} onChange={(v) => set("reqDex", v)} />
+              <RangeRow label="Intelligence" value={filters.reqInt} onChange={(v) => set("reqInt", v)} />
+            </div>
+            <SelectRow label="Character class" value={filters.charClass} options={CHAR_CLASSES} onChange={(v) => set("charClass", v)} />
+          </FilterGroup>
+
+          <FilterGroup title="Miscellaneous">
+            <div className={styles.grid2}>
+              <RangeRow label="Quality" value={filters.quality} onChange={(v) => set("quality", v)} />
+              <RangeRow label="Item level" value={filters.itemLevel} onChange={(v) => set("itemLevel", v)} />
+              <RangeRow label="Gem level" value={filters.gemLevel} onChange={(v) => set("gemLevel", v)} />
+            </div>
+            <div className={styles.grid2}>
+              <SelectRow label="Identified" value={filters.identified} options={TRI_OPTIONS} onChange={(v) => set("identified", v)} />
+              <SelectRow label="Corrupted" value={filters.corrupted} options={TRI_OPTIONS} onChange={(v) => set("corrupted", v)} />
+              <SelectRow label="Mirrored" value={filters.mirrored} options={TRI_OPTIONS} onChange={(v) => set("mirrored", v)} />
+              <SelectRow label="Split" value={filters.split} options={TRI_OPTIONS} onChange={(v) => set("split", v)} />
+              <SelectRow label="Fractured" value={filters.fractured} options={TRI_OPTIONS} onChange={(v) => set("fractured", v)} />
+              <SelectRow label="Synthesised" value={filters.synthesised} options={TRI_OPTIONS} onChange={(v) => set("synthesised", v)} />
+            </div>
+          </FilterGroup>
+
+          <FilterGroup title="Trade">
+            <label className={styles.field}>
+              Seller account
+              <input className={cx(styles.input, styles.compact)} type="text" placeholder="Account name"
+                value={filters.sellerAccount} onChange={(e) => set("sellerAccount", e.target.value)} />
+            </label>
+            <SelectRow label="Sale type" value={filters.saleType} options={SALE_TYPES} onChange={(v) => set("saleType", v)} />
+          </FilterGroup>
+
+          <button type="button" className={styles.button} onClick={reset}>Reset filters</button>
         </div>
+
+        {sidebarExtra}
       </aside>
 
-      {/* ── Results pane ── */}
-      <main>
-        <input
-          style={{ ...T.input, fontSize: 13, padding: "7px 10px", marginBottom: 8, borderColor: "#3e3418" }}
-          type="text" placeholder="Search Items…"
-          value={draft.query}
-          onChange={(e) => setDraftField("query", e.target.value)}
-          onKeyDown={handleKeyDown}
-        />
-
-        <div style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 10 }}>
-          <span style={{ fontSize: 11, color: "#444", marginRight: 4 }}>
-            {filtered.length} results — Sort:
-          </span>
-          {(["name", "price", "ilvl"] as SortKey[]).map((key) => (
-            <button key={key} onClick={() => toggleSort(key)} style={{
-              background: "none",
-              border: `1px solid ${sortKey === key ? "#8a6a20" : "#2a2a2a"}`,
-              borderRadius: 3,
-              color: sortKey === key ? "#c8a84b" : "#555",
-              fontSize: 11, padding: "2px 8px", cursor: "pointer", fontFamily: "sans-serif",
-            }}>
-              {key}{sortKey === key ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
-            </button>
-          ))}
+      {/* ── Results ── */}
+      <section className={styles.results} aria-label="Listings">
+        <div className={styles.toolbar}>
+          <span><strong style={{ color: "var(--gold)" }}>{filtered.length}</strong> of {items.length} listings</span>
+          <label className={styles.sortField}>
+            Sort
+            <select className={styles.select} value={sort} onChange={(e) => { setSort(e.target.value as SortOption); setPage(0); }}>
+              {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </label>
         </div>
 
         {pageItems.length === 0 ? (
-          <p style={{ color: "#444", fontSize: 13 }}>No items match your filters.</p>
+          <div className={styles.empty}>
+            {items.length === 0 ? "No listings in the market snapshot yet. Check back in a few minutes." : "No listings match these filters."}
+          </div>
         ) : (
-          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 6 }}>
+          <ul className={styles.list}>
             {pageItems.map((item, i) => (
-              <ItemCard key={`${item.accountName}-${i}`} item={item} />
+              <ItemCard key={item.id ?? `${item.accountName}-${page}-${i}`} item={item} league={league} />
             ))}
           </ul>
         )}
 
         {totalPages > 1 && (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14, justifyContent: "center" }}>
-            <button disabled={page === 0} onClick={() => setPage((p) => p - 1)} style={{
-              background: "none", border: "1px solid #2a2a2a", borderRadius: 3,
-              color: "#666", fontSize: 11, padding: "3px 10px", cursor: "pointer", fontFamily: "sans-serif",
-            }}>← Prev</button>
-            <span style={{ color: "#444", fontSize: 12 }}>{page + 1} / {totalPages}</span>
-            <button disabled={page >= totalPages - 1} onClick={() => setPage((p) => p + 1)} style={{
-              background: "none", border: "1px solid #2a2a2a", borderRadius: 3,
-              color: "#666", fontSize: 11, padding: "3px 10px", cursor: "pointer", fontFamily: "sans-serif",
-            }}>Next →</button>
-          </div>
+          <nav className={styles.pager} aria-label="Pages">
+            <button type="button" className={styles.button} disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</button>
+            <span>Page {page + 1} of {totalPages}</span>
+            <button type="button" className={styles.button} disabled={page >= totalPages - 1} onClick={() => setPage((p) => p + 1)}>Next</button>
+          </nav>
         )}
-      </main>
+      </section>
     </div>
   );
 }
