@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:tiers": "tsc -p scripts/tsconfig.test.json && node .test-out/scripts/test-mod-tiers.js"
   },
   "dependencies": {
     "@upstash/redis": "^1.37.0",

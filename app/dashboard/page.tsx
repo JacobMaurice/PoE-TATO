@@ -7,6 +7,7 @@ import StashButton from "./StashButton";
 import ItemSearch, { type ModLine, type StashItem } from "./ItemSearch";
 import styles from "./dashboard.module.css";
 import { LEAGUE } from "@/lib/league";
+import { modTiers } from "@/lib/mod-tiers";
 
 // A crawl of the stash river can take longer than the default function
 // timeout; 60s is the most the Vercel Hobby plan allows.
@@ -56,6 +57,26 @@ function flagged(v: unknown, flag: "crafted" | "fractured"): ModLine[] {
   return (modLines(v) ?? []).map((m) => ({ ...m, [flag]: true }));
 }
 
+/**
+ * Labels the rolled mods of magic and rare items with their tiers (P7, S5,
+ * P7 + P12). Crafted mods have no tier; uniques have fixed mods.
+ */
+function addTiers(mods: ModLine[], item: RawItem, prefixes?: number, suffixes?: number) {
+  const frame = num(item.frameType);
+  if (frame !== 1 && frame !== 2) return;
+  const rolled = mods.filter((m) => !m.crafted);
+  if (rolled.length === 0) return;
+  const influences = item.influences && typeof item.influences === "object"
+    ? Object.entries(item.influences as Record<string, unknown>).filter(([, v]) => v === true).map(([k]) => k)
+    : [];
+  try {
+    const tiers = modTiers(rolled.map((m) => m.text), str(item.baseType), influences, { prefixes, suffixes });
+    rolled.forEach((m, i) => { if (tiers[i]) m.tier = tiers[i]; });
+  } catch (err) {
+    console.error("[dashboard] Mod tier lookup failed:", err);
+  }
+}
+
 /** Copies only the fields ItemSearch reads, with the types it expects. */
 function toStashItem(item: RawItem, tab: StashTab): StashItem {
   const properties = Array.isArray(item.properties)
@@ -83,6 +104,15 @@ function toStashItem(item: RawItem, tab: StashTab): StashItem {
     : undefined;
   const name = str(item.name) ?? "";
   const typeLine = str(item.typeLine) ?? str(item.baseType) ?? name;
+  const extended = item.extended as { prefixes?: unknown; suffixes?: unknown } | undefined;
+  const prefixes = num(extended?.prefixes);
+  const suffixes = num(extended?.suffixes);
+  const explicitMods = [
+    ...flagged(item.fracturedMods, "fractured"),
+    ...(modLines(item.explicitMods) ?? []),
+    ...flagged(item.craftedMods, "crafted"),
+  ];
+  addTiers(explicitMods, item, prefixes, suffixes);
 
   return {
     id: str(item.id),
@@ -101,13 +131,9 @@ function toStashItem(item: RawItem, tab: StashTab): StashItem {
     synthesised: bool(item.synthesised),
     fractured: bool(item.fractured),
     implicitMods: modLines(item.implicitMods),
-    explicitMods: [
-      ...flagged(item.fracturedMods, "fractured"),
-      ...(modLines(item.explicitMods) ?? []),
-      ...flagged(item.craftedMods, "crafted"),
-    ],
-    prefixes: num((item.extended as { prefixes?: unknown } | undefined)?.prefixes),
-    suffixes: num((item.extended as { suffixes?: unknown } | undefined)?.suffixes),
+    explicitMods,
+    prefixes,
+    suffixes,
     requirements,
     properties,
     sockets,
