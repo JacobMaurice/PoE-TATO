@@ -143,6 +143,7 @@ export async function getPublicStashTabs(realm?: "xbox" | "sony", league = "Mira
         id: string;
         public: boolean;
         accountName?: string;
+        lastCharacterName?: string;
         stash?: string;
         stashType: string;
         league?: string;

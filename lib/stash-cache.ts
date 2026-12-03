@@ -24,6 +24,7 @@ export type StashTab = {
   id: string;
   public: boolean;
   accountName?: string;
+  lastCharacterName?: string;
   stash?: string;
   stashType: string;
   league?: string;
