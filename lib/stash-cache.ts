@@ -1,5 +1,6 @@
 // lib/stash-cache.ts
 import { Redis } from "@upstash/redis";
+import { LEAGUE } from "./league";
 
 const redis = Redis.fromEnv(); // UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN
 
@@ -50,7 +51,7 @@ export type StashCache = {
  */
 export async function getCachedPublicStashTabs(
   fetcher: (nextChangeId?: string) => Promise<StashData>,
-  league = "Mirage",
+  league = LEAGUE,
   seedChangeId?: () => Promise<string>
 ): Promise<StashCache> {
   // ── 1. Return store if still fresh ─────────────────────────────────────
