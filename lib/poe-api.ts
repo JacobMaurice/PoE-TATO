@@ -114,7 +114,23 @@ export async function getStash(league: string, stashId: string, realm?: "xbox" |
   return poeAPIFetch<{ stash: object }>(path);
 }
 
-export async function getPublicStashTabs(realm?: "xbox" | "sony") {
+/**
+ * Returns the change ID at the current head of the public stash river (PC).
+ * The river has no "latest" option (no id = start of the stream), so this
+ * reads the id the official trade site publishes for its own indexer.
+ */
+export async function getLatestPublicStashChangeId(): Promise<string> {
+  const res = await fetch("https://www.pathofexile.com/api/trade/data/change-ids", {
+    headers: { "User-Agent": USER_AGENT },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`change-ids request failed: ${res.status}`);
+  const data = (await res.json()) as { psapi?: string };
+  if (!data.psapi) throw new Error("change-ids response had no psapi id");
+  return data.psapi;
+}
+
+export async function getPublicStashTabs(realm?: "xbox" | "sony", league = "Mirage") {
   return getCachedPublicStashTabs((nextChangeId) => {
     const params = new URLSearchParams();
     if (realm) params.set("realm", realm);
@@ -133,7 +149,7 @@ export async function getPublicStashTabs(realm?: "xbox" | "sony") {
         items: object[];
       }[];
     }>("service:psapi", `/public-stash-tabs${query}`);
-  });
+  }, league, realm ? undefined : getLatestPublicStashChangeId);
 }
 export async function getCurrencyExchange(realm?: "xbox" | "sony" | "poe2", nextChangeId?: string) {
   const params = new URLSearchParams();
