@@ -124,6 +124,7 @@ export async function getLatestPublicStashChangeId(): Promise<string> {
   const res = await fetch("https://www.pathofexile.com/api/trade/data/change-ids", {
     headers: { "User-Agent": USER_AGENT },
     cache: "no-store",
+    signal: AbortSignal.timeout(5_000),
   });
   if (!res.ok) throw new Error(`change-ids request failed: ${res.status}`);
   const data = (await res.json()) as { psapi?: string };
@@ -150,7 +151,11 @@ export async function getPublicStashTabs(realm?: "xbox" | "sony", league = LEAGU
         league?: string;
         items: object[];
       }[];
-    }>("service:psapi", `/public-stash-tabs${query}`);
+    }>("service:psapi", `/public-stash-tabs${query}`, {
+      cache: "no-store",
+      // A hung request would hold the crawl lock until the function is killed.
+      signal: AbortSignal.timeout(8_000),
+    });
   }, league, realm ? undefined : getLatestPublicStashChangeId);
 }
 export async function getCurrencyExchange(realm?: "xbox" | "sony" | "poe2", nextChangeId?: string) {

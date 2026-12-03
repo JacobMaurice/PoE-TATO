@@ -10,7 +10,8 @@ const STASH_PREFIX    = "poe:stash:tab:";   // poe:stash:tab:<id> → JSON Stash
 const CHANGE_ID_KEY   = "poe:stash:next_change_id";
 // v2: a new name so snapshots marked fresh by the old 1-hour rule are ignored.
 const CRAWLED_AT_KEY  = "poe:stash:crawled_at:v2";
-const LOCK_KEY        = "poe:stash:lock";
+// v2: a new name so a lock left behind by an older deployment is ignored.
+const LOCK_KEY        = "poe:stash:lock:v2";
 const CHANGE_ID_AT_KEY = "poe:stash:next_change_id_at"; // when CHANGE_ID_KEY was last advanced
 
 // ─── Tuning ──────────────────────────────────────────────────────────────────
@@ -20,7 +21,7 @@ const CACHE_TTL       = 3_600; // 1 hour — a tab not seen again in this time d
 // seconds of new listings, so the snapshot is built up by crawling often and
 // keeping tabs for CACHE_TTL, not by one big crawl an hour.
 const CRAWL_INTERVAL  = 60;
-const LOCK_TTL        = 60;
+const LOCK_TTL        = 30; // longer than a crawl can take; expires if one dies
 // A stored change ID older than this is further behind the head of the river
 // than PAGES_PER_CRAWL pages can catch up on, so re-seed it instead.
 const CHANGE_ID_MAX_AGE_MS = 60 * 60 * 1000;
@@ -74,17 +75,44 @@ export async function getCachedPublicStashTabs(
     return waitForStore(fetcher, league);
   }
 
-  // ── 3. Cold crawl ───────────────────────────────────────────────────────
+  // ── 3. Crawl ────────────────────────────────────────────────────────────
+  // Whatever happens, release the lock and mark the crawl done, so a failed
+  // crawl can't leave every later request waiting on a lock nobody holds.
+  let changeId: string | undefined;
+  try {
+    changeId = await crawl(fetcher, league, seedChangeId);
+  } catch (err) {
+    console.error("[stash-cache] Crawl failed:", err);
+  } finally {
+    await redis.del(LOCK_KEY);
+    await redis.set(CRAWLED_AT_KEY, Date.now(), { ex: CRAWL_INTERVAL });
+  }
+
+  const stashes = await readAllTabs();
+  return { next_change_id: changeId ?? "", stashes, fetchedAt: Date.now() };
+}
+
+/** Walks up to PAGES_PER_CRAWL river pages and returns the last change ID. */
+async function crawl(
+  fetcher: (nextChangeId?: string) => Promise<StashData>,
+  league: string,
+  seedChangeId?: () => Promise<string>
+): Promise<string | undefined> {
   // Never start the river without an id: that begins at the very start of
   // the stream (years-old data from dead leagues), not at the newest listings.
   let changeId = await getStartingChangeId(seedChangeId);
+  if (!changeId) {
+    console.error("[stash-cache] No change ID to start from; skipping crawl");
+    return undefined;
+  }
+  console.log(`[stash-cache] Crawling ${league} from ${changeId}`);
 
   for (let i = 0; i < PAGES_PER_CRAWL; i++) {
     let data: StashData;
     try {
       data = await fetcher(changeId);
     } catch (err) {
-      console.error(`[stash-cache] Fetch error on page ${i}:`, err);
+      console.error(`[stash-cache] Fetch error on page ${i + 1}:`, err);
       break;
     }
 
@@ -96,22 +124,25 @@ export async function getCachedPublicStashTabs(
       break;
     }
 
-    const relevant = data.stashes.filter(
-      (s) => s.league === league && s.public && (s.items?.length ?? 0) > 0
-    );
+    const isListed = (s: StashTab) =>
+      s.league === league && s.public && (s.items?.length ?? 0) > 0;
+    const relevant = data.stashes.filter(isListed);
 
-    // Tabs that were unlisted, emptied or moved to another league: drop any
-    // copy we hold so their old listings stop showing.
-    const gone = data.stashes.filter(
-      (s) => !(s.league === league && s.public) || (s.items?.length ?? 0) === 0
-    );
-    if (gone.length > 0) {
-      const pipeline = redis.pipeline();
-      for (const tab of gone) {
-        pipeline.del(`${STASH_PREFIX}${tab.id}`);
-        pipeline.srem(STASH_INDEX_KEY, tab.id);
+    // Tabs that were unlisted, emptied or moved to another league: drop the
+    // copy we hold, if any, so their old listings stop showing. One
+    // SMISMEMBER call finds which ones we hold, to keep Redis commands low.
+    const others = data.stashes.filter((s) => !isListed(s));
+    if (others.length > 0) {
+      const held = await redis.smismember(STASH_INDEX_KEY, others.map((s) => s.id));
+      const gone = others.filter((_, j) => held[j] === 1);
+      if (gone.length > 0) {
+        const pipeline = redis.pipeline();
+        for (const tab of gone) {
+          pipeline.del(`${STASH_PREFIX}${tab.id}`);
+          pipeline.srem(STASH_INDEX_KEY, tab.id);
+        }
+        await pipeline.exec();
       }
-      await pipeline.exec();
     }
 
     if (relevant.length > 0) {
@@ -123,9 +154,7 @@ export async function getCachedPublicStashTabs(
           ex: CACHE_TTL,
         });
       }
-      for (const tab of relevant) {
-        pipeline.sadd(STASH_INDEX_KEY, tab.id);
-      }
+      pipeline.sadd(STASH_INDEX_KEY, relevant[0].id, ...relevant.slice(1).map((t) => t.id));
       await pipeline.exec();
     }
 
@@ -134,22 +163,11 @@ export async function getCachedPublicStashTabs(
     );
   }
 
-  if (changeId) {
-    await Promise.all([
-      redis.set(CHANGE_ID_KEY, changeId),
-      redis.set(CHANGE_ID_AT_KEY, Date.now()),
-    ]);
-  }
-
-  // Release the lock so a later crawl isn't blocked for a full LOCK_TTL.
-  await redis.del(LOCK_KEY);
-
-  // Mark the store as fresh — this key expiring is what triggers the next crawl
-  const now = Date.now();
-  await redis.set(CRAWLED_AT_KEY, now, { ex: CRAWL_INTERVAL });
-
-  const stashes = await readAllTabs();
-  return { next_change_id: changeId ?? "", stashes, fetchedAt: now };
+  await Promise.all([
+    redis.set(CHANGE_ID_KEY, changeId),
+    redis.set(CHANGE_ID_AT_KEY, Date.now()),
+  ]);
+  return changeId;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
