@@ -8,14 +8,19 @@ const redis = Redis.fromEnv(); // UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TO
 const STASH_INDEX_KEY = "poe:stash:index";  // Redis Set of all known tab IDs
 const STASH_PREFIX    = "poe:stash:tab:";   // poe:stash:tab:<id> → JSON StashTab
 const CHANGE_ID_KEY   = "poe:stash:next_change_id";
-const CRAWLED_AT_KEY  = "poe:stash:crawled_at";
+// v2: a new name so snapshots marked fresh by the old 1-hour rule are ignored.
+const CRAWLED_AT_KEY  = "poe:stash:crawled_at:v2";
 const LOCK_KEY        = "poe:stash:lock";
 const CHANGE_ID_AT_KEY = "poe:stash:next_change_id_at"; // when CHANGE_ID_KEY was last advanced
 
 // ─── Tuning ──────────────────────────────────────────────────────────────────
 const PAGES_PER_CRAWL = 5;
-const CACHE_TTL       = 3_600; // 1 hour — tabs and crawl timestamp expire together
-const LOCK_TTL        = CACHE_TTL;
+const CACHE_TTL       = 3_600; // 1 hour — a tab not seen again in this time drops out
+// How often a request may advance the river. Each crawl only reads a few
+// seconds of new listings, so the snapshot is built up by crawling often and
+// keeping tabs for CACHE_TTL, not by one big crawl an hour.
+const CRAWL_INTERVAL  = 60;
+const LOCK_TTL        = 60;
 // A stored change ID older than this is further behind the head of the river
 // than PAGES_PER_CRAWL pages can catch up on, so re-seed it instead.
 const CHANGE_ID_MAX_AGE_MS = 60 * 60 * 1000;
@@ -29,7 +34,7 @@ export type StashTab = {
   stash?: string;
   stashType: string;
   league?: string;
-  items: object[];
+  items: object[]; // omitted by the river for unlisted tabs
 };
 
 type StashData = {
@@ -45,9 +50,10 @@ export type StashCache = {
 
 // ─── Main export ─────────────────────────────────────────────────────────────
 /**
- * Returns all accumulated stash tabs if the store is fresh (< 1 hour old),
- * otherwise walks PAGES_PER_CRAWL river pages synchronously, writing each tab
- * as its own Redis key to stay well under Upstash's 10MB per-value limit.
+ * Returns all accumulated stash tabs. If the last crawl was more than
+ * CRAWL_INTERVAL seconds ago, first walks up to PAGES_PER_CRAWL more river
+ * pages from the stored change ID, writing each tab as its own Redis key to
+ * stay well under Upstash's 10MB per-value limit.
  */
 export async function getCachedPublicStashTabs(
   fetcher: (nextChangeId?: string) => Promise<StashData>,
@@ -84,17 +90,35 @@ export async function getCachedPublicStashTabs(
 
     changeId = data.next_change_id;
 
+    // An empty page means we've caught up with the head of the river.
+    if (data.stashes.length === 0) {
+      console.log(`[stash-cache] Caught up with the river after ${i} page(s)`);
+      break;
+    }
+
     const relevant = data.stashes.filter(
-      (s) => s.league === league && s.public
+      (s) => s.league === league && s.public && (s.items?.length ?? 0) > 0
     );
+
+    // Tabs that were unlisted, emptied or moved to another league: drop any
+    // copy we hold so their old listings stop showing.
+    const gone = data.stashes.filter(
+      (s) => !(s.league === league && s.public) || (s.items?.length ?? 0) === 0
+    );
+    if (gone.length > 0) {
+      const pipeline = redis.pipeline();
+      for (const tab of gone) {
+        pipeline.del(`${STASH_PREFIX}${tab.id}`);
+        pipeline.srem(STASH_INDEX_KEY, tab.id);
+      }
+      await pipeline.exec();
+    }
 
     if (relevant.length > 0) {
       const pipeline = redis.pipeline();
       for (const tab of relevant) {
-        // Only overwrite items if the incoming tab actually has items —
-        // the river sends empty items arrays for unchanged tabs.
-        // We handle the merge on read (see readAllTabs) to avoid an
-        // extra GET per tab here.
+        // The river always sends a tab's full current contents, so the
+        // newest copy simply replaces the old one.
         pipeline.set(`${STASH_PREFIX}${tab.id}`, JSON.stringify(tab), {
           ex: CACHE_TTL,
         });
@@ -105,7 +129,9 @@ export async function getCachedPublicStashTabs(
       await pipeline.exec();
     }
 
-    console.log(`[stash-cache] Page ${i + 1}/${PAGES_PER_CRAWL} done, changeId: ${changeId}`);
+    console.log(
+      `[stash-cache] Page ${i + 1}/${PAGES_PER_CRAWL}: ${data.stashes.length} tabs, ${relevant.length} in ${league}, changeId: ${changeId}`
+    );
   }
 
   if (changeId) {
@@ -120,7 +146,7 @@ export async function getCachedPublicStashTabs(
 
   // Mark the store as fresh — this key expiring is what triggers the next crawl
   const now = Date.now();
-  await redis.set(CRAWLED_AT_KEY, now, { ex: CACHE_TTL });
+  await redis.set(CRAWLED_AT_KEY, now, { ex: CRAWL_INTERVAL });
 
   const stashes = await readAllTabs();
   return { next_change_id: changeId ?? "", stashes, fetchedAt: now };
