@@ -2,7 +2,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getProfile, getPublicStashTabs } from "@/lib/poe-api";
-import type { CrawlStatus } from "@/lib/stash-cache";
+import type { CrawlStatus, StashTab } from "@/lib/stash-cache";
 import StashButton from "./StashButton";
 import ItemSearch, { type StashItem } from "./ItemSearch";
 import styles from "./dashboard.module.css";
@@ -11,6 +11,88 @@ import { LEAGUE } from "@/lib/league";
 // A crawl of the stash river can take longer than the default function
 // timeout; 60s is the most the Vercel Hobby plan allows.
 export const maxDuration = 60;
+
+// The whole snapshot is sent to the browser for client-side filtering. A full
+// hour of crawled tabs with every field the river returns can run to tens of
+// megabytes, which crashes the page, so send only the fields the search uses
+// and at most this many items.
+const MAX_CLIENT_ITEMS = 3000;
+
+type RawItem = Partial<StashItem> & Record<string, unknown>;
+
+function str(v: unknown): string | undefined {
+  return typeof v === "string" ? v : undefined;
+}
+function num(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+function bool(v: unknown): boolean | undefined {
+  return typeof v === "boolean" ? v : undefined;
+}
+function strings(v: unknown): string[] | undefined {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined;
+}
+
+/** Copies only the fields ItemSearch reads, with the types it expects. */
+function toStashItem(item: RawItem, tab: StashTab): StashItem {
+  const properties = Array.isArray(item.properties)
+    ? item.properties
+        .filter((p) => p && typeof p.name === "string" && Array.isArray(p.values))
+        .map((p) => ({
+          name: p.name,
+          values: p.values.filter(
+            (v): v is [string, number] => Array.isArray(v) && typeof v[0] === "string"
+          ),
+        }))
+    : undefined;
+  const requirements = Array.isArray(item.requirements)
+    ? item.requirements
+        .filter((r) => r && typeof r.name === "string" && Array.isArray((r as { values?: unknown }).values))
+        .map((r) => {
+          const v = (r as unknown as { values: [string, number][] }).values[0]?.[0];
+          return { name: r.name, value: parseInt(String(v ?? ""), 10) || 0 };
+        })
+    : undefined;
+  const sockets = Array.isArray(item.sockets)
+    ? item.sockets
+        .filter((s) => s && typeof s.group === "number")
+        .map((s) => ({ group: s.group, attr: str(s.attr) ?? "", sColour: str(s.sColour) ?? "W" }))
+    : undefined;
+  const name = str(item.name) ?? "";
+  const typeLine = str(item.typeLine) ?? str(item.baseType) ?? name;
+
+  return {
+    id: str(item.id),
+    name,
+    typeLine,
+    baseType: str(item.baseType),
+    // A tab named "~price 1 chaos" prices every item in it that has no note.
+    note: str(item.note) ?? (str(tab.stash)?.startsWith("~") ? str(tab.stash) : undefined),
+    frameType: num(item.frameType),
+    ilvl: num(item.ilvl),
+    icon: str(item.icon),
+    corrupted: bool(item.corrupted),
+    identified: bool(item.identified),
+    mirrored: bool(item.mirrored),
+    split: bool(item.split),
+    synthesised: bool(item.synthesised),
+    fractured: bool(item.fractured),
+    implicitMods: strings(item.implicitMods),
+    explicitMods: strings(item.explicitMods),
+    requirements,
+    properties,
+    sockets,
+    quality: num(item.quality),
+    gemLevel: num(item.gemLevel),
+    w: num(item.w),
+    h: num(item.h),
+    x: num(item.x),
+    y: num(item.y),
+    accountName: str(tab.accountName),
+    characterName: str(tab.lastCharacterName),
+    stashName: str(tab.stash),
+  };
+}
 
 function timeAgo(ms: number): string {
   const mins = Math.max(0, Math.round((Date.now() - ms) / 60_000));
@@ -48,16 +130,17 @@ export default async function Dashboard() {
     getPublicStashTabs(),
   ]);
 
-  const leagueItems: StashItem[] = stashData.stashes
-    .filter((s) => s.league === LEAGUE && s.public)
+  const allItems: StashItem[] = stashData.stashes
+    .filter((s) => s.league === LEAGUE && s.public && Array.isArray(s.items))
     .flatMap((s) =>
-      (s.items as StashItem[]).map((item) => ({
-        ...item,
-        accountName: s.accountName,
-        characterName: s.lastCharacterName,
-        stashName: s.stash,
-      }))
+      (s.items as RawItem[])
+        .filter((item) => item && typeof item === "object")
+        .map((item) => toStashItem(item, s))
     );
+  // Priced listings first, then cap what is sent to the browser.
+  const priced = allItems.filter((item) => item.note);
+  const unpriced = allItems.filter((item) => !item.note);
+  const leagueItems = [...priced, ...unpriced].slice(0, MAX_CLIENT_ITEMS);
 
   return (
     <div className={styles.page}>
@@ -69,7 +152,7 @@ export default async function Dashboard() {
             <span className={styles.small}>Market snapshot · refreshed {timeAgo(stashData.fetchedAt)}</span>
           </div>
           <div className={styles.row}>
-            <span className={styles.account}>Signed in as <strong>{profile.name}</strong></span>
+            <span className={styles.account}>Signed in as <strong>{str(profile.name) ?? "your account"}</strong></span>
             <a href="/api/logout" className={styles.button}>Log out</a>
           </div>
         </div>
@@ -88,6 +171,7 @@ export default async function Dashboard() {
           league={LEAGUE}
           sidebarExtra={<StashButton league={LEAGUE} />}
           emptyNote={describeCrawl(stashData.status)}
+          totalCount={allItems.length}
         />
 
         <footer className={styles.footer}>
