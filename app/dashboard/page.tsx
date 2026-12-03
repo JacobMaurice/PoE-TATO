@@ -5,8 +5,7 @@ import { getProfile, getPublicStashTabs } from "@/lib/poe-api";
 import StashButton from "./StashButton";
 import ItemSearch, { type StashItem } from "./ItemSearch";
 import styles from "./dashboard.module.css";
-
-const LEAGUE = "Mirage"; // hard-coded as mirage league for now
+import { LEAGUE } from "@/lib/league";
 
 function timeAgo(ms: number): string {
   const mins = Math.max(0, Math.round((Date.now() - ms) / 60_000));

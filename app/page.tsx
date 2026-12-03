@@ -1,7 +1,6 @@
 // app/page.tsx — public landing page
 import styles from "./page.module.css";
-
-const LEAGUE = "Mirage";
+import { LEAGUE } from "@/lib/league";
 
 const FEATURES = [
   {

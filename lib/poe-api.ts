@@ -2,6 +2,7 @@
 
 import { cookies } from "next/headers";
 import { getCachedPublicStashTabs } from "./stash-cache";
+import { LEAGUE } from "./league";
 
 const API_BASE = "https://api.pathofexile.com";
 const USER_AGENT = `OAuth ${process.env.POE_CLIENT_ID}/1.0.0 (contact: jacob.t.maurice@gmail.com)`;
@@ -130,7 +131,7 @@ export async function getLatestPublicStashChangeId(): Promise<string> {
   return data.psapi;
 }
 
-export async function getPublicStashTabs(realm?: "xbox" | "sony", league = "Mirage") {
+export async function getPublicStashTabs(realm?: "xbox" | "sony", league = LEAGUE) {
   return getCachedPublicStashTabs((nextChangeId) => {
     const params = new URLSearchParams();
     if (realm) params.set("realm", realm);
