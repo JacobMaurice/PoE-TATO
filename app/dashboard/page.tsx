@@ -4,9 +4,10 @@ import { redirect } from "next/navigation";
 import { getProfile, getPublicStashTabs } from "@/lib/poe-api";
 import type { CrawlStatus, StashTab } from "@/lib/stash-cache";
 import StashButton from "./StashButton";
-import ItemSearch, { type StashItem } from "./ItemSearch";
+import ItemSearch, { type ModLine, type StashItem } from "./ItemSearch";
 import styles from "./dashboard.module.css";
 import { LEAGUE } from "@/lib/league";
+import { modTiers } from "@/lib/mod-tiers";
 
 // A crawl of the stash river can take longer than the default function
 // timeout; 60s is the most the Vercel Hobby plan allows.
@@ -18,7 +19,7 @@ export const maxDuration = 60;
 // and at most this many items.
 const MAX_CLIENT_ITEMS = 3000;
 
-type RawItem = Partial<StashItem> & Record<string, unknown>;
+type RawItem = Omit<Partial<StashItem>, "implicitMods" | "explicitMods"> & Record<string, unknown>;
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" ? v : undefined;
@@ -29,8 +30,51 @@ function num(v: unknown): number | undefined {
 function bool(v: unknown): boolean | undefined {
   return typeof v === "boolean" ? v : undefined;
 }
-function strings(v: unknown): string[] | undefined {
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined;
+/**
+ * Mod lines arrive either as plain strings or as ItemMod objects
+ * ({ description, flags: { crafted, fractured, ... } }), depending on the API
+ * version. Rendering an object as text is what crashed the dashboard before.
+ */
+function modLines(v: unknown): ModLine[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const lines: ModLine[] = [];
+  for (const m of v) {
+    if (typeof m === "string") {
+      lines.push({ text: m });
+    } else if (m && typeof m === "object" && typeof (m as { description?: unknown }).description === "string") {
+      const mod = m as { description: string; flags?: Record<string, unknown> };
+      lines.push({
+        text: mod.description,
+        crafted: mod.flags?.crafted === true || undefined,
+        fractured: mod.flags?.fractured === true || undefined,
+      });
+    }
+  }
+  return lines;
+}
+/** Crafted and fractured mods in the older format come as separate arrays. */
+function flagged(v: unknown, flag: "crafted" | "fractured"): ModLine[] {
+  return (modLines(v) ?? []).map((m) => ({ ...m, [flag]: true }));
+}
+
+/**
+ * Labels the rolled mods of magic and rare items with their tiers (P7, S5,
+ * P7 + P12). Crafted mods have no tier; uniques have fixed mods.
+ */
+function addTiers(mods: ModLine[], item: RawItem, prefixes?: number, suffixes?: number) {
+  const frame = num(item.frameType);
+  if (frame !== 1 && frame !== 2) return;
+  const rolled = mods.filter((m) => !m.crafted);
+  if (rolled.length === 0) return;
+  const influences = item.influences && typeof item.influences === "object"
+    ? Object.entries(item.influences as Record<string, unknown>).filter(([, v]) => v === true).map(([k]) => k)
+    : [];
+  try {
+    const tiers = modTiers(rolled.map((m) => m.text), str(item.baseType), influences, { prefixes, suffixes });
+    rolled.forEach((m, i) => { if (tiers[i]) m.tier = tiers[i]; });
+  } catch (err) {
+    console.error("[dashboard] Mod tier lookup failed:", err);
+  }
 }
 
 /** Copies only the fields ItemSearch reads, with the types it expects. */
@@ -60,6 +104,15 @@ function toStashItem(item: RawItem, tab: StashTab): StashItem {
     : undefined;
   const name = str(item.name) ?? "";
   const typeLine = str(item.typeLine) ?? str(item.baseType) ?? name;
+  const extended = item.extended as { prefixes?: unknown; suffixes?: unknown } | undefined;
+  const prefixes = num(extended?.prefixes);
+  const suffixes = num(extended?.suffixes);
+  const explicitMods = [
+    ...flagged(item.fracturedMods, "fractured"),
+    ...(modLines(item.explicitMods) ?? []),
+    ...flagged(item.craftedMods, "crafted"),
+  ];
+  addTiers(explicitMods, item, prefixes, suffixes);
 
   return {
     id: str(item.id),
@@ -77,8 +130,10 @@ function toStashItem(item: RawItem, tab: StashTab): StashItem {
     split: bool(item.split),
     synthesised: bool(item.synthesised),
     fractured: bool(item.fractured),
-    implicitMods: strings(item.implicitMods),
-    explicitMods: strings(item.explicitMods),
+    implicitMods: modLines(item.implicitMods),
+    explicitMods,
+    prefixes,
+    suffixes,
     requirements,
     properties,
     sockets,
